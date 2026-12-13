@@ -1,0 +1,280 @@
+From 8506515072c5eb9c72c014cd76099ee848714604 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 03:32:20 +0000
+Subject: [PATCH] Invalid QR page: unreadable or foreign QR codes go to
+ /invalid-qr
+
+- routeScan(payload) in lib/scan.ts: pure "check" | "invalid" routing, with tests.
+  Well-formed but unknown codes still open the check ("Do not buy").
+- Scanner (camera + upload photo) routes through routeScan; payload never shown.
+- app/invalid-qr/page.tsx matches the user-flow canvas frame (EN + KM).
+- Text: lib/i18n/en.ts + km.ts `invalidQr`. Colours: marked block in globals.css.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01QMtjzG2JwXpW2253mBByh4
+---
+ app/globals.css          | 27 +++++++++++++++++++++++
+ app/invalid-qr/page.tsx  | 46 ++++++++++++++++++++++++++++++++++++++++
+ components/CheckForm.tsx |  2 +-
+ components/Scanner.tsx   | 23 +++++++++++---------
+ lib/i18n/en.ts           | 10 +++++++++
+ lib/i18n/km.ts           | 10 +++++++++
+ lib/scan.test.ts         | 14 +++++++++++-
+ lib/scan.ts              | 14 ++++++++++++
+ 8 files changed, 134 insertions(+), 12 deletions(-)
+ create mode 100644 app/invalid-qr/page.tsx
+
+diff --git a/app/globals.css b/app/globals.css
+index accc18f..69a8b16 100644
+--- a/app/globals.css
++++ b/app/globals.css
+@@ -88,3 +88,30 @@ main > * { min-width: 0; }
+ .camera { border: 0; border-radius: 16px; padding: 12px; width: min(92vw, 480px); text-align: center; }
+ .camera::backdrop { background: rgba(0, 0, 0, .7); }
+ .camera video { width: 100%; border-radius: 10px; background: #000; aspect-ratio: 3 / 4; object-fit: cover; }
++
++/* ══════════════════════════════════════════════════════════════════
++   Invalid QR page (/invalid-qr) — EDIT COLOURS HERE
++   Palette from the design canvas (deck/user-flow). Text lives in
++   lib/i18n/en.ts + km.ts under `invalidQr`.
++   ══════════════════════════════════════════════════════════════════ */
++.invalid-qr {
++  --iq-navy: #1f3557;   /* primary button, icon, headings */
++  --iq-rust: #b8432a;   /* "Report" button, "Do not buy" word */
++  --iq-sand: #ecd3a3;   /* icon tile */
++  --iq-paper: #fffaf1;  /* ghost buttons, note card */
++  --iq-text: #3e4c63;   /* body copy */
++  --iq-line: #e6d8bd;   /* note card border */
++  max-width: 420px; margin: 0 auto; text-align: center; display: grid; gap: 8px;
++}
++.invalid-qr h1 { font-size: 24px; line-height: 1.2; font-weight: 800; color: var(--iq-navy); }
++.invalid-qr__icon { width: 84px; height: 84px; margin: 24px auto 8px; border-radius: 20px; background: var(--iq-sand); color: var(--iq-navy); display: grid; place-items: center; }
++.invalid-qr__twin { margin: 0; font-size: 15px; color: var(--iq-text); }
++.invalid-qr__body { margin: 4px 8px 0; color: var(--iq-text); }
++.invalid-qr__actions { display: grid; gap: 8px; margin-top: 14px; }
++.invalid-qr__btn { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; border-radius: 12px; font-weight: 700; font-size: 16px; text-decoration: none; border: 1.5px solid var(--iq-navy); }
++.invalid-qr__btn--primary { background: var(--iq-navy); color: #fff; }
++.invalid-qr__btn--ghost { background: var(--iq-paper); color: var(--iq-navy); }
++.invalid-qr__btn--danger { background: var(--iq-paper); color: var(--iq-rust); border-color: var(--iq-rust); }
++.invalid-qr__btn:focus-visible { outline: 3px solid var(--iq-sand); outline-offset: 2px; }
++.invalid-qr__note { margin: 10px 0 0; padding: 12px; text-align: left; font-size: 14px; color: var(--iq-text); background: var(--iq-paper); border: 1px solid var(--iq-line); border-radius: 12px; }
++.invalid-qr__note strong { color: var(--iq-rust); }
+diff --git a/app/invalid-qr/page.tsx b/app/invalid-qr/page.tsx
+new file mode 100644
+index 0000000..97dc97d
+--- /dev/null
++++ b/app/invalid-qr/page.tsx
+@@ -0,0 +1,46 @@
++import type { Metadata } from "next";
++import Link from "next/link";
++import { messages } from "@/lib/i18n/index.ts";
++import { currentLang } from "@/lib/i18n/server.ts";
++
++export const metadata: Metadata = { title: "Can't read this code · Tomnuk70" };
++
++/** Scan-and-viewfinder icon with a "!" (Lucide-style, ISC licence), as in the design canvas. */
++const ScanAlertIcon = () => (
++  <svg viewBox="0 0 24 24" width="44" height="44" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
++    <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3" />
++    <path d="M12 8v5M12 16h.01" />
++  </svg>
++);
++const ScanIcon = () => (
++  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
++    <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M7 12h10" />
++  </svg>
++);
++
++/**
++ * Shown when a scanned QR is unreadable or isn't a Tomnuk70 product code.
++ * The scanned payload is deliberately NOT shown or passed here: it could be any URL.
++ * Text: lib/i18n/en.ts + km.ts → `invalidQr`. Colours: app/globals.css → "Invalid QR page" block.
++ */
++export default async function InvalidQrPage() {
++  const lang = await currentLang();
++  const t = messages(lang);
++  const other = messages(lang === "en" ? "km" : "en");
++  return (
++    <section className="invalid-qr">
++      <div className="invalid-qr__icon"><ScanAlertIcon /></div>
++      <h1>{t.invalidQr.title}</h1>
++      <p className="invalid-qr__twin" lang={lang === "en" ? "km" : "en"}>{other.invalidQr.title}</p>
++      <p className="invalid-qr__body">{t.invalidQr.body}</p>
++      <div className="invalid-qr__actions">
++        <Link href="/#scan" className="invalid-qr__btn invalid-qr__btn--primary"><ScanIcon />{t.invalidQr.scanAgain}</Link>
++        <Link href="/#type-code" className="invalid-qr__btn invalid-qr__btn--ghost">{t.invalidQr.typeCode}</Link>
++        <Link href="/report" className="invalid-qr__btn invalid-qr__btn--danger">{t.invalidQr.report}</Link>
++      </div>
++      <p className="invalid-qr__note">
++        {t.invalidQr.noteBefore}<strong>{t.verdict.avoid}</strong>{t.invalidQr.noteAfter}
++      </p>
++    </section>
++  );
++}
+diff --git a/components/CheckForm.tsx b/components/CheckForm.tsx
+index 4f90c0b..2a70640 100644
+--- a/components/CheckForm.tsx
++++ b/components/CheckForm.tsx
+@@ -4,7 +4,7 @@ import { getMessages } from "@/lib/i18n/server.ts";
+ export async function CheckForm({ product = "", batch = "" }: { product?: string; batch?: string }) {
+   const t = await getMessages();
+   return (
+-    <form action="/check" className="check-form">
++    <form action="/check" className="check-form" id="type-code">
+       <label>
+         {t.searchLabel}
+         <input name="product" defaultValue={product} required placeholder="PROD-0001" autoCapitalize="characters" />
+diff --git a/components/Scanner.tsx b/components/Scanner.tsx
+index 06ebaed..3127d35 100644
+--- a/components/Scanner.tsx
++++ b/components/Scanner.tsx
+@@ -2,7 +2,7 @@
+ import { useRouter } from "next/navigation";
+ import { useEffect, useRef, useState, type ChangeEvent } from "react";
+ import { decodeQr } from "@/lib/qr-decode.ts";
+-import { checkPath, parseScan } from "@/lib/scan.ts";
++import { routeScan } from "@/lib/scan.ts";
+ 
+ const SCAN_INTERVAL_MS = 300;
+ 
+@@ -26,11 +26,9 @@ export function Scanner() {
+   const stream = useRef<MediaStream | null>(null);
+   const [message, setMessage] = useState<string | null>(null);
+ 
+-  /** Opens the check if the payload is one of ours; true if it was. */
+-  function openIfOurs(payload: string | null) {
+-    const target = payload === null ? null : parseScan(payload);
+-    if (target) router.push(checkPath(target));
+-    return target !== null;
++  /** Opens the check for our codes, or the Invalid QR page for anything else. The payload is never shown. */
++  function go(payload: string | null) {
++    router.push(routeScan(payload).path);
+   }
+ 
+   function stopCamera() {
+@@ -46,8 +44,8 @@ export function Scanner() {
+     if (!file) return;
+     setMessage("Reading photo…");
+     try {
+-      const found = openIfOurs(decodeQr(await createImageBitmap(file)));
+-      setMessage(found ? null : "No Tomnuk70 product code found in this photo. Try a closer, sharper shot.");
++      // No QR in the photo, or a QR that isn't ours: both end on the Invalid QR page.
++      go(decodeQr(await createImageBitmap(file)));
+     } catch {
+       setMessage("Couldn't open this photo. Try a JPG or PNG, or use the camera.");
+     }
+@@ -66,14 +64,19 @@ export function Scanner() {
+     await el.play();
+     const tick = () => {
+       if (!stream.current) return;
+-      if (el.readyState >= 2 && openIfOurs(decodeQr(el))) return stopCamera();
++      // Keep scanning until a QR is found, then route it (ours → check, foreign → Invalid QR page).
++      const payload = el.readyState >= 2 ? decodeQr(el) : null;
++      if (payload !== null) {
++        stopCamera();
++        return go(payload);
++      }
+       setTimeout(tick, SCAN_INTERVAL_MS);
+     };
+     tick();
+   }
+ 
+   return (
+-    <section className="scanner">
++    <section className="scanner" id="scan">
+       <div className="scan-actions">
+         <input id="photo-input" type="file" accept="image/*,.heic,.heif" className="sr-only" onChange={onPhoto} />
+         <label htmlFor="photo-input" className="action-button action-button--primary"><UploadIcon />Upload photo</label>
+diff --git a/lib/i18n/en.ts b/lib/i18n/en.ts
+index 34bbf6e..1bb46bb 100644
+--- a/lib/i18n/en.ts
++++ b/lib/i18n/en.ts
+@@ -67,6 +67,16 @@ export const en = {
+   switchLang: "ភាសាខ្មែរ",
+   modeOffline: "Offline mode",
+   modeLive: "Live CamDX sandbox",
++  // ── Invalid QR page (/invalid-qr) ── EDIT TEXT HERE (Khmer twin in km.ts) ──
++  invalidQr: {
++    title: "We can't read this code",
++    body: "The QR code is blurry, or it isn't a product code (for example, a payment QR).",
++    scanAgain: "Scan again",
++    typeCode: "Type the code instead",
++    report: "Report a product",
++    noteBefore: "If the code is clear but no ministry has it on record, you'll see ",
++    noteAfter: " instead.",
++  },
+ };
+ 
+ export type Messages = typeof en;
+diff --git a/lib/i18n/km.ts b/lib/i18n/km.ts
+index 6c29d2e..002882c 100644
+--- a/lib/i18n/km.ts
++++ b/lib/i18n/km.ts
+@@ -60,4 +60,14 @@ export const km: Messages = {
+   switchLang: "English",
+   modeOffline: "របៀបក្រៅបណ្តាញ",
+   modeLive: "CamDX sandbox ផ្ទាល់",
++  // ── Invalid QR page (/invalid-qr) ── EDIT TEXT HERE (English twin in en.ts) ──
++  invalidQr: {
++    title: "យើងមិនអាចអានកូដនេះបានទេ",
++    body: "កូដ QR ព្រិល ឬមិនមែនជាកូដផលិតផល (ឧទាហរណ៍ QR សម្រាប់ទូទាត់ប្រាក់)។",
++    scanAgain: "ស្កេនម្តងទៀត",
++    typeCode: "វាយបញ្ចូលកូដជំនួសវិញ",
++    report: "រាយការណ៍ផលិតផល",
++    noteBefore: "ប្រសិនបើកូដច្បាស់ ប៉ុន្តែគ្មានក្រសួងណាមានកំណត់ត្រា អ្នកនឹងឃើញ ",
++    noteAfter: " ជំនួសវិញ។",
++  },
+ };
+diff --git a/lib/scan.test.ts b/lib/scan.test.ts
+index 3e554c1..72ee824 100644
+--- a/lib/scan.test.ts
++++ b/lib/scan.test.ts
+@@ -1,6 +1,6 @@
+ import { test } from "node:test";
+ import assert from "node:assert/strict";
+-import { checkPath, parseScan } from "./scan.ts";
++import { checkPath, parseScan, routeScan } from "./scan.ts";
+ 
+ test("reads a Tomnuk70 link from any host", () => {
+   assert.deepEqual(parseScan("http://localhost:3070/check?product=PROD-0002&batch=BATCH-0003"),
+@@ -21,3 +21,15 @@ test("rejects codes that are not product codes", () => {
+ test("builds the check link", () => {
+   assert.equal(checkPath({ product: "PROD-0002", batch: "BATCH-0003" }), "/check?product=PROD-0002&batch=BATCH-0003");
+ });
++
++test("routes our codes to the check, even unknown but well-formed ones", () => {
++  assert.deepEqual(routeScan("PROD-0001 BATCH-0001"), { kind: "check", path: "/check?product=PROD-0001&batch=BATCH-0001" });
++  assert.deepEqual(routeScan("ZZZZ-9999"), { kind: "check", path: "/check?product=ZZZZ-9999" });
++  assert.deepEqual(routeScan("https://tomnuk70.vercel.app/check?product=PROD-0003"), { kind: "check", path: "/check?product=PROD-0003" });
++});
++
++test("routes unreadable or foreign QR codes to the invalid page", () => {
++  for (const payload of [null, "", "https://example.com/menu", "00020101021229370016A000000677010111", "hello world"]) {
++    assert.deepEqual(routeScan(payload), { kind: "invalid", path: "/invalid-qr" });
++  }
++});
+diff --git a/lib/scan.ts b/lib/scan.ts
+index d2fa85b..c640b93 100644
+--- a/lib/scan.ts
++++ b/lib/scan.ts
+@@ -25,3 +25,17 @@ export function parseScan(payload: string): ScanTarget | null {
+ 
+ export const checkPath = ({ product, batch }: ScanTarget) =>
+   `/check?${new URLSearchParams({ product, ...(batch && { batch }) })}`;
++
++/** Where a decoded QR payload should send the shopper. */
++export type ScanRoute = { kind: "check"; path: string } | { kind: "invalid"; path: typeof INVALID_QR_PATH };
++
++export const INVALID_QR_PATH = "/invalid-qr";
++
++/**
++ * Pure routing: a readable Tomnuk70 code opens its check (even if the register has never heard of it,
++ * which the check page shows as "Do not buy"); anything unreadable or foreign goes to the Invalid QR page.
++ */
++export function routeScan(payload: string | null): ScanRoute {
++  const target = payload === null ? null : parseScan(payload);
++  return target ? { kind: "check", path: checkPath(target) } : { kind: "invalid", path: INVALID_QR_PATH };
++}
+-- 
+2.43.0
+
